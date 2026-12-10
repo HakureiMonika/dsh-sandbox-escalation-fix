@@ -96,7 +96,7 @@ async function scopedAgent(
   }) as Agent
 }
 
-async function harness(): Promise<{
+async function harness(startWithExistingAgent = false): Promise<{
   ctx: Context
   agent: Agent
   seen: unknown[]
@@ -114,7 +114,9 @@ async function harness(): Promise<{
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SandboxPolicyService, { mode: 'danger-full-access' })
   await ctx.plugin(ApprovalService, { policy: 'never' })
-  const pluginFiber = await ctx.plugin(Plugin)
+  const pluginEntry = ctx.isolate('testEntry')
+  const agentEntry = ctx.isolate('testEntry')
+  const runningPlugin = startWithExistingAgent ? undefined : await pluginEntry.plugin(Plugin)
 
   const seen: unknown[] = []
   const presetKey = { preset: 'test' }
@@ -127,9 +129,10 @@ async function harness(): Promise<{
     }
   }, { inject: ['tools'] }))
 
-  const agent = await scopedAgent(ctx, presetKey, 'agent')
+  const agent = await scopedAgent(agentEntry, presetKey, 'agent')
   // alpha.1 的 agent/created 是异步串行初始化；等待注册完成后，Schema 与执行断言才能观察到已安装的包装器。
   const disposeAgent = await ctx.agents.register(agent)
+  const pluginFiber = runningPlugin ?? await pluginEntry.plugin(Plugin)
   return {
     ctx,
     agent,
@@ -144,7 +147,7 @@ async function harness(): Promise<{
       targetDisposers.get(name)?.()
       targetDisposers.delete(name)
     },
-    createAgent: id => scopedAgent(ctx, presetKey, id),
+    createAgent: id => scopedAgent(agentEntry, presetKey, id),
   }
 }
 
@@ -172,6 +175,26 @@ async function registeredHarness(): Promise<{ ctx: Context; agent: Agent }> {
 }
 
 describe('installed plugin', () => {
+  it('registers in an existing agent’s scope across loader entries', async () => {
+    const { ctx, agent, createAgent, disposePlugin } = await harness(true)
+    try {
+      const peer = await createAgent('unregistered-peer')
+      const delegate = ctx.tools.get('bash', peer)
+      expect(delegate).toBeDefined()
+      const wrapper = ctx.tools.get('bash', agent) as ToolDefinition & {
+        [TOOL_WRAPPER_PROTOCOL]?: unknown
+      }
+      expect(wrapper[TOOL_WRAPPER_PROTOCOL]).toBeDefined()
+      expect(agent.ctx.fiber.getEffects()).toEqual(
+        expect.arrayContaining([expect.objectContaining({ label: 'tools.register()' })]),
+      )
+      await disposePlugin()
+      expect(ctx.tools.get('bash', agent)).toBe(delegate)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('starts through structural validation when Desktop hides every manifest', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
