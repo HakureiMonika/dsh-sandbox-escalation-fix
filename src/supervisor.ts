@@ -278,11 +278,10 @@ export class Supervisor {
         } else {
           binding.updateDelegate(delegate)
         }
-        const registrationCtx = agent.ctx.extend({ fiber: this.ctx.fiber })
         target.attachment = {
           kind: 'owned',
           unregister: this.mutateTools(
-            () => registrationCtx.tools.register(binding.definition),
+            () => agent.ctx.tools.register(binding.definition),
           ),
         }
       }
