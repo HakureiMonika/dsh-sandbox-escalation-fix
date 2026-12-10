@@ -6,7 +6,7 @@
 # 2. 因此必须声明 id-token: write；否则 npm CLI 无法换取短期发布凭证，会报 ENEEDAUTH。
 # 3. 触发条件只允许推送 v* 标签或手动触发，避免每次 push 都发布。
 # 4. publishConfig 已在 package.json 中固定 registry 为 registry.npmjs.org、
-#    访问级别为 public、dist-tag 为 next，所以这里直接执行 npm publish 即可。
+#    访问级别为 public、dist-tag 为 latest，发布步骤再显式传一次 --tag latest。
 #
 # 会影响的功能：
 # - 该文件一旦推送到默认分支，npmjs.com 上为该包配置 Trusted Publisher 时，
@@ -67,9 +67,10 @@ jobs:
           fi
 
       - name: Publish
-        # 显式指定 --tag next：预发布版不应占用 latest，普通安装才会默认拿到稳定版。
+        # 显式指定 --tag latest：仓库已进入最小限度被动维护，不再区分预览版与稳定版，
+        # 每个版本都是当前推荐版本，普通安装必须默认拿到最新发布。
         # 虽然 package.json 的 publishConfig 也声明了 tag，但不同 npm 版本对它的支持不完全一致，
         # 命令行参数优先级最高，因此这里再显式写一次，保证发布标签确定。
         # 使用 Trusted Publishing 时 npm 会自动生成 provenance，无需 --provenance。
         if: steps.check.outputs.published == 'false'
-        run: npm publish --tag next
+        run: npm publish --tag latest
